@@ -69,6 +69,8 @@ jobs:
 
       # Image name, tags and labels: sha-<commit> and main on main;
       # X.Y.Z and X.Y on version tags; never latest.
+      # sha-<commit> is off on version tags: they build the image again, and the tag must stay
+      # on the image that main published for that commit
       # The labels are part of the image, so they are added here, in the only build
       - name: Image metadata
         id: meta
@@ -78,7 +80,7 @@ jobs:
           flavor: |
             latest=false
           tags: |
-            type=sha
+            type=sha,enable=${{ github.ref_type != 'tag' }}
             type=ref,event=branch
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
