@@ -518,10 +518,14 @@ For an image published from a version tag, the identity ends in `@refs/tags/vX.Y
 
 A release is a version tag `vX.Y.Z` on a commit of `main`, and a GitHub release for that tag:
 
-1. The tag is pushed: the CI publishes the image of that commit as `X.Y.Z` and `X.Y`, signed with
-   the identity of the tag (above).
-2. The GitHub release is created as a **draft**, its assets are attached (the SBOM and the scan
-   reports of the image), and only then it is published.
+1. The tag is pushed: the CI builds the image of that commit again and publishes it as `X.Y.Z`
+   and `X.Y` only, signed with the identity of the tag (above). `sha-<commit>` stays on the image
+   that `main` published for that commit.
+2. The GitHub release is created as a **draft**, with notes that give the digest of the image and
+   how to verify it. Its only asset is attached: the SBOM of the image, the same file that the CI
+   signed (the artifact `sbom` of the run of the tag, kept for one day). Only then it is
+   published. Scan reports are not attached: a report is only true on the day of the scan, and
+   the assets of a published release cannot change.
 3. **Immutable releases** are enabled (*Settings* → *Releases*): once a release is published, its
    tag cannot be moved or deleted and its assets cannot change, and GitHub signs a release
    attestation (tag, commit and assets). The ruleset `protect-version-tags` blocks moving or
