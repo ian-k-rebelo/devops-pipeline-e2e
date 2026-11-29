@@ -514,6 +514,30 @@ cosign verify-attestation --type https://cyclonedx.org/bom \
 For an image published from a version tag, the identity ends in `@refs/tags/vX.Y.Z` instead of
 `@refs/heads/main`. The scheduled scan runs these same checks before every scan.
 
+**Releases**
+
+A release is a version tag `vX.Y.Z` on a commit of `main`, and a GitHub release for that tag:
+
+1. The tag is pushed: the CI publishes the image of that commit as `X.Y.Z` and `X.Y`, signed with
+   the identity of the tag (above).
+2. The GitHub release is created as a **draft**, its assets are attached (the SBOM and the scan
+   reports of the image), and only then it is published.
+3. **Immutable releases** are enabled (*Settings* → *Releases*): once a release is published, its
+   tag cannot be moved or deleted and its assets cannot change, and GitHub signs a release
+   attestation (tag, commit and assets). The ruleset `protect-version-tags` blocks moving or
+   deleting a `v*` tag even before its release is published, with no bypass. A wrong release is
+   never rewritten: a new version replaces it.
+
+Verify a release, and an asset downloaded from it, with the GitHub CLI:
+
+```bash
+gh release verify vX.Y.Z --repo ian-k-rebelo/devops-pipeline-e2e
+gh release verify-asset vX.Y.Z <file> --repo ian-k-rebelo/devops-pipeline-e2e
+```
+
+Vulnerabilities are reported privately (GitHub private vulnerability reporting), as described in
+`SECURITY.md`.
+
 ## 6. Runbook: the scheduled scan failed
 
 The Notify job opens an issue labelled `scheduled-scan` (or comments on the open one), with the
