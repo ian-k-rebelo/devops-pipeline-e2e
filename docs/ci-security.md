@@ -16,7 +16,7 @@ flowchart LR
   pr -->|squash and merge| main["main"]
   main --> publish["CI on main: Tests, Image,<br/>then Publish: push by digest,<br/>sign provenance and SBOM"]
   publish --> ghcr[("ghcr.io<br/>image and attestations")]
-  cron["Every day 07:41 UTC"] --> scan["Scheduled scan<br/>verify attestations,<br/>VEX check, Trivy, Grype"]
+  cron["Every day 07:41 UTC"] --> scan["Scheduled scan<br/>main and the latest release:<br/>verify attestations,<br/>VEX check, Trivy, Grype"]
   ghcr --> scan
   scan -->|fails| issue["Issue opened or commented"]
   scan -->|passes| closed["Open issue closed"]
@@ -25,15 +25,15 @@ flowchart LR
 - In every CI run the image is built **once**, and the exact image that was tested is the one
   that is pushed (same digest) and signed.
 - Nothing reaches `main` without a pull request whose required checks pass.
-- Every day, the published image is scanned again with that day's vulnerability data, without
-  rebuilding it.
+- Every day, the image of `main` and the image of the latest release (the supported version)
+  are scanned again with that day's vulnerability data, without rebuilding them.
 
 ## 2. Workflows and required checks
 
 | Workflow | File | Runs on | Jobs |
 |---|---|---|---|
 | CI | `.github/workflows/ci.yml` | Every pull request; push to `main`; version tags `v*` | Tests, Image, Publish (push only) |
-| Scheduled scan | `.github/workflows/scheduled-scan.yml` | Every day at 07:41 UTC; by hand; pull requests that change the scan or what it uses | Scan, Notify (never on pull requests) |
+| Scheduled scan | `.github/workflows/scheduled-scan.yml` | Every day at 07:41 UTC; by hand; pull requests that change the scan or what it uses | Targets, Scan (one job per image), Notify (never on pull requests) |
 | Tool images | `.github/workflows/verify-tools.yml` | Every pull request; by hand | Verify tool images |
 | Lint | `.github/workflows/lint.yml` | Every pull request; by hand | Lint |
 | PR title | `.github/workflows/pr-title.yml` | Every pull request: opened, title edited, new commits | Conventional Commits |
@@ -512,7 +512,9 @@ cosign verify-attestation --type https://cyclonedx.org/bom \
 ```
 
 For an image published from a version tag, the identity ends in `@refs/tags/vX.Y.Z` instead of
-`@refs/heads/main`. The scheduled scan runs these same checks before every scan.
+`@refs/heads/main`. The scheduled scan runs these same checks before every scan: with the
+identity of `main` for the image of `main`, and with the identity of the tag for the image of the
+latest release.
 
 **Releases**
 
@@ -531,6 +533,11 @@ A release is a version tag `vX.Y.Z` on a commit of `main`, and a GitHub release 
    attestation (tag, commit and assets). The ruleset `protect-version-tags` blocks moving or
    deleting a `v*` tag even before its release is published, with no bypass. A wrong release is
    never rewritten: a new version replaces it.
+4. **When to release** ([Semantic Versioning](https://semver.org/)): a PATCH release
+   (`X.Y.Z+1`) for security fixes, as soon as the fix is on `main`, because only the latest
+   release is supported (`SECURITY.md`) and the scheduled scan checks its image every day; a MINOR
+   release (`X.Y+1.0`) at the end of each stage of the project; `1.0.0` when the project is
+   declared stable (until then, `0.y.z` is initial development).
 
 Verify a release, and an asset downloaded from it, with the GitHub CLI:
 
@@ -545,13 +552,14 @@ Vulnerabilities are reported privately (GitHub private vulnerability reporting),
 ## 6. Runbook: the scheduled scan failed
 
 The Notify job opens an issue labelled `scheduled-scan` (or comments on the open one), with the
-link to the run. GitHub also emails whoever last changed the schedule about the failed run.
+failed scans (`Scan (main)`, `Scan (vX.Y.Z)`), the digests of the images and the link to the run.
+GitHub also emails whoever last changed the schedule about the failed run.
 
 1. **Open the run** and find the failed step:
 
    | Failed step | Meaning |
    |---|---|
-   | Read the digest of main, Verify attestations | The published image or its signatures: check the last Publish run |
+   | Find the images to scan, Verify attestations | The published images or their signatures: check the last Publish run of `main`, or of the tag |
    | Check VEX exceptions | A statement expired or is malformed: review it (section 4) |
    | Scan image / Scan SBOM | A new HIGH or CRITICAL vulnerability with a fix |
    | Install jq, cosign-installer | Infrastructure (download, network): run the workflow again |
@@ -576,6 +584,9 @@ link to the run. GitHub also emails whoever last changed the schedule about the 
    fix. Before merging, the *Development* section of the pull request must not list the issue.
 5. **After the merge,** run **Scheduled scan** by hand (Actions, *Run workflow*, on `main`). When it
    passes, Notify closes the issue.
+6. **When the scan of the latest release failed** (`Scan (vX.Y.Z)`), the fix on `main` is not
+   enough: a published release never changes. Publish the fix as a new PATCH release (section 5);
+   the scan then checks the new release, and closes the issue when it passes.
 
 **Incidents.** In each one, Debian had fixed a package of the official Python image before the
 image was rebuilt; the issue links the failed runs, and the pull request has the analysis:
@@ -619,8 +630,15 @@ closed the issue before the scan; it was reopened, and the manual scan closed it
   #59, never merged: a wrong hash fails Tests (`requirements-dev.txt`) and Image
   (`requirements.txt`, in the build stage), and blocks the merge. A test VEX file, outside the
   repository: Grype suppressed a pip finding only when the statement listed its GHSA.
-- **Run logs and summaries** are kept for 90 days (the GitHub default). Reports that must be kept
-  longer are attached to the GitHub release of each version.
+- **Release v0.1.0** (November 2026): before the tag, its commit was tested on a new kind cluster,
+  from a new clone, following the README. After it, the image `0.1.0` and the image that `main`
+  published from the same commit had the same 10 layers (only the config differs: the version and
+  the build time). The attestations of `0.1.0` were verified with the identity of the tag, and
+  refused with the identity of `main`. `gh release verify` and `verify-asset` passed, and a
+  changed copy of the SBOM was refused. Deleting and moving the tag were refused by the ruleset.
+- **Run logs and summaries** are kept for 90 days (the GitHub default). Each version keeps the
+  SBOM of its image as an asset of its GitHub release, which cannot change (section 5). Scan
+  reports are not kept: the scheduled scan checks the images again every day.
 - **Attestations** (provenance and SBOM) are stored in GitHub and next to the image in `ghcr.io`.
 
 **Running the checks locally**
@@ -687,8 +705,19 @@ on the folder first.
   instead (section 3).
 - **Scheduled runs can be late:** GitHub delays them under load (a delay of more than 6 hours has
   been seen). One run a day is still enough.
-- **Evidence retention:** run logs last 90 days, and release attachments can be deleted by an
-  admin. Tamper-proof storage (for example an object store with a retention lock) is not used.
+- **Evidence retention:** run logs last 90 days. The assets of a published release cannot change,
+  but an admin can delete the whole release (its tag name can then never be reused). Tamper-proof
+  storage (for example an object store with a retention lock) is not used.
+- **A release is a new build of its commit:** the push of the tag builds the image again, so the
+  image `X.Y.Z` is not the image that `main` published (another config: the version and the build
+  time). Both builds pass the same tests and scans, from pinned inputs; for `0.1.0` the layers
+  were the same (section 7). Planned, in the cloud stage: build once, and promote the tested
+  image by digest through the environments.
+- **The tags of the image can be moved in the registry:** the ruleset and the immutable releases
+  protect the Git tag `vX.Y.Z` and the release, not the tag `X.Y.Z` of the image in `ghcr.io`,
+  which whoever can write to the package could push again. The CI never does, but only the
+  digest and its signatures are guaranteed, so the release notes give the digest. Planned, in the
+  cloud stage: a registry with immutable tags (Amazon ECR).
 - **The image check in the Image job** compares the config digest with the image ID, which only
   holds for Docker's classic image store, the one used by the runners.
 - **A package installed with its exact version can disappear:** a Debian repository usually keeps
