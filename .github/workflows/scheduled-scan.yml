@@ -1,8 +1,9 @@
-# Scheduled scan: every day, scan the image published on main with today's vulnerability data,
-# without rebuilding it. New vulnerabilities (and new fixes) are found on the day they are
-# published, and the VEX exceptions expire even when there are no commits.
-# If the scan fails, the Notify job opens an issue, or comments on the one already open;
-# when the scan passes again, it closes that issue.
+# Scheduled scan: every day, scan with today's vulnerability data, without rebuilding them, the
+# image published on main and the image of the latest release (the supported version, SECURITY.md).
+# New vulnerabilities (and new fixes) are found on the day they are published, and the VEX
+# exceptions expire even when there are no commits.
+# If a scan fails, the Notify job opens an issue, or comments on the one already open, with the
+# failed scans; when every scan passes again, it closes that issue.
 name: Scheduled scan
 
 on:
@@ -40,14 +41,73 @@ env:
   IMAGE: ghcr.io/${{ github.repository }}
 
 jobs:
+  targets:
+    name: Targets
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # Reads the latest release with the token of the run
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.targets.outputs.matrix }}
+      images: ${{ steps.targets.outputs.images }}
+    steps:
+      # The digest of each image is read once, here: every step of its scan uses this digest, so
+      # the image whose signatures are verified is the image that is scanned, even if a tag moves
+      # meanwhile. main: signed by the CI on main. The latest release (the "Latest" of GitHub):
+      # the image of its version tag, signed by the CI on that tag. Before the first release,
+      # only main is scanned; any other error of the API fails the job, so the release is never
+      # skipped by mistake
+      - name: Find the images to scan
+        id: targets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          DIGEST_PATTERN='^sha256:[0-9a-f]{64}$'
+          MAIN_DIGEST="$(skopeo inspect --format '{{.Digest}}' "docker://${IMAGE}:main")"
+          if [[ ! "${MAIN_DIGEST}" =~ ${DIGEST_PATTERN} ]]; then
+            echo "::error::No digest for ${IMAGE}:main"
+            exit 1
+          fi
+          echo "main -> ${MAIN_DIGEST}"
+          MATRIX="{\"name\":\"main\",\"ref\":\"refs/heads/main\",\"digest\":\"${MAIN_DIGEST}\"}"
+          IMAGES="main (${MAIN_DIGEST})"
+          ERR="${RUNNER_TEMP}/api.err"
+          if TAG="$(gh api "repos/${REPO}/releases/latest" --jq '.tag_name' 2> "${ERR}")"; then
+            # The tag becomes the tag of an image and part of an identity: only vX.Y.Z is accepted
+            if [[ ! "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::The latest release has an unexpected tag: ${TAG}"
+              exit 1
+            fi
+            RELEASE_DIGEST="$(skopeo inspect --format '{{.Digest}}' "docker://${IMAGE}:${TAG#v}")"
+            if [[ ! "${RELEASE_DIGEST}" =~ ${DIGEST_PATTERN} ]]; then
+              echo "::error::No digest for ${IMAGE}:${TAG#v}"
+              exit 1
+            fi
+            echo "${TAG} -> ${RELEASE_DIGEST}"
+            MATRIX+=",{\"name\":\"${TAG}\",\"ref\":\"refs/tags/${TAG}\",\"digest\":\"${RELEASE_DIGEST}\"}"
+            IMAGES+=", ${TAG} (${RELEASE_DIGEST})"
+          elif grep -q 'HTTP 404' "${ERR}"; then
+            echo "No release yet: only main is scanned"
+          else
+            cat "${ERR}" >&2
+            exit 1
+          fi
+          echo "matrix={\"include\":[${MATRIX}]}" >> "${GITHUB_OUTPUT}"
+          echo "images=${IMAGES}" >> "${GITHUB_OUTPUT}"
+
   scan:
-    name: Scan
+    name: Scan (${{ matrix.name }})
+    needs: targets
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: read
-    outputs:
-      digest: ${{ steps.digest.outputs.digest }}
+    # Each image is scanned to the end, even when the scan of the other one fails
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.targets.outputs.matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,23 +124,14 @@ jobs:
       # it to verify the signatures of the cosign it installs
       - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
 
-      # The digest that the main tag points to now. Every step below uses this digest, so the image
-      # whose signatures are verified is the image that is scanned, even if main moves meanwhile
-      - name: Read the digest of main
-        id: digest
-        run: |
-          DIGEST="$(skopeo inspect --format '{{.Digest}}' "docker://${IMAGE}:main")"
-          echo "${IMAGE}:main -> ${DIGEST}"
-          test -n "${DIGEST}"
-          echo "digest=${DIGEST}" >> "${GITHUB_OUTPUT}"
-
-      # Only scan an image that the CI built and signed on main: verify its signed build provenance
-      # and its signed SBOM, then take the SBOM from the verified attestation
+      # Only scan an image that the CI built and signed: verify its signed build provenance and its
+      # signed SBOM with the identity of the run that published it (the CI on main, or on the
+      # version tag), then take the SBOM from the verified attestation
       - name: Verify attestations and extract the SBOM
         id: sbom
         env:
-          DIGEST: ${{ steps.digest.outputs.digest }}
-          IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/ci.yml@refs/heads/main
+          DIGEST: ${{ matrix.digest }}
+          IDENTITY: https://github.com/${{ github.repository }}/.github/workflows/ci.yml@${{ matrix.ref }}
           ISSUER: https://token.actions.githubusercontent.com
           SBOM: ${{ runner.temp }}/sbom.cdx.json
         run: |
@@ -105,7 +156,7 @@ jobs:
       - name: Scan image for vulnerabilities
         if: ${{ !cancelled() && steps.sbom.outcome == 'success' }}
         env:
-          DIGEST: ${{ steps.digest.outputs.digest }}
+          DIGEST: ${{ matrix.digest }}
         run: .github/scripts/scan-trivy.sh remote "${IMAGE}@${DIGEST}"
 
       - name: Scan SBOM for vulnerabilities
@@ -122,19 +173,23 @@ jobs:
 
   notify:
     name: Notify
-    needs: scan
+    needs: [targets, scan]
     # Only scheduled and manual runs open or close issues, never pull requests
     if: ${{ !cancelled() && github.event_name != 'pull_request' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    # The only job that can write: it opens, comments on and closes issues
+    # The only job that can write: it opens, comments on and closes issues. It also reads the jobs
+    # of this run, to name the failed scans
     permissions:
       issues: write
+      actions: read
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      RESULT: ${{ needs.scan.result }}
-      DIGEST: ${{ needs.scan.outputs.digest }}
+      TARGETS_RESULT: ${{ needs.targets.result }}
+      SCAN_RESULT: ${{ needs.scan.result }}
+      IMAGES: ${{ needs.targets.outputs.images }}
+      RUN_ID: ${{ github.run_id }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - name: Open, update or close the issue
@@ -143,7 +198,7 @@ jobs:
           gh label create "${LABEL}" --force --color B60205 \
             --description "Opened and closed by the scheduled scan"
           OPEN_ISSUE="$(gh issue list --state open --label "${LABEL}" --json number --jq '.[0].number // empty')"
-          if [[ "${RESULT}" == "success" ]]; then
+          if [[ "${TARGETS_RESULT}" == "success" && "${SCAN_RESULT}" == "success" ]]; then
             if [[ -n "${OPEN_ISSUE}" ]]; then
               gh issue close "${OPEN_ISSUE}" --comment "The scheduled scan passed again: ${RUN_URL}"
             else
@@ -151,7 +206,10 @@ jobs:
             fi
             exit 0
           fi
-          BODY="The scheduled scan of \`${IMAGE}@${DIGEST:-unknown}\` failed (result: ${RESULT}).
+          FAILED="$(gh run view "${RUN_ID}" --json jobs \
+            --jq '[.jobs[] | select(.conclusion == "failure") | .name] | join(", ")')"
+          BODY="The scheduled scan failed: ${FAILED:-see the run} (Targets: ${TARGETS_RESULT}, Scan: ${SCAN_RESULT}).
+          Images of \`${IMAGE}\`: ${IMAGES:-not read}.
           See the log of the run: ${RUN_URL}"
           if [[ -n "${OPEN_ISSUE}" ]]; then
             gh issue comment "${OPEN_ISSUE}" --body "${BODY}"
