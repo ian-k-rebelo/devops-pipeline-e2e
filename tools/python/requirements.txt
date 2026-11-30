@@ -1,6 +1,7 @@
 # PyYAML for the converter of .github/scripts/update-k8s-schemas.sh, in the image of
-# tools/python/Dockerfile. Pinned by version and by hash: pip installs it with --require-hashes
-# and --only-binary=:all:, so only these wheels are accepted (CPython 3.14, Linux x86_64 and
+# tools/python/Dockerfile. Pinned by version and by hash: the hashes of every file that PyPI
+# published for that version (Dependabot writes them all). pip installs it with --require-hashes
+# and --only-binary=:all:, so it only takes the wheel of the image (CPython 3.14, Linux x86_64 or
 # aarch64), and a changed or different file is refused.
 pyyaml==6.0.4 \
     --hash=sha256:070c22b6f490d6cc30912be9fb9ab1af9c752769b39b53616f6510c3f038ee6a \

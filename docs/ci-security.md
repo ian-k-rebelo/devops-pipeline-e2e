@@ -165,7 +165,7 @@ two-factor authentication.
 | Trivy, Syft, Grype, jq, hadolint, ShellCheck, Go toolchain, Python | `tools/<tool>/Dockerfile` | Tag and digest |
 | actionlint, kubeconform, kustomize (Go tools) | `tools/go/go.mod` | Exact versions, and the hash of every module in `tools/go/go.sum` |
 | helm (Go tool) | `tools/helm/go.mod` | Exact versions, and the hash of every module in `tools/helm/go.sum` |
-| PyYAML (the CRD converter) | `tools/python/requirements.txt` | Exact version and the hash of each wheel |
+| PyYAML (the CRD converter) | `tools/python/requirements.txt` | Exact version, and the hashes of every file of that version (only a wheel is installed) |
 | pip-tools (writes the requirements of the app) | `tools/pip-tools/requirements.in`, and `tools/pip-tools/requirements.txt` written by pip-compile | Exact versions, and the hashes of every package |
 | Sources of the Kubernetes schemas | `tools/kubeconform/versions` | Commit, digest and checksum |
 
