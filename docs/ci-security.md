@@ -8,14 +8,17 @@ disagree, the file is right, and this document should be fixed in the same pull 
 
 ```mermaid
 flowchart LR
-  subgraph pr["Pull request (required checks)"]
+  subgraph pr["Pull request (required checks and code scanning)"]
     tests["Tests"] --> image["Image<br/>build once, SBOM, VEX check,<br/>smoke test, Trivy, Grype"]
     tools["Verify tool images"]
-    lint["Lint<br/>actionlint, ShellCheck, hadolint,<br/>kubeconform<br/>no network, read-only"]
+    lint["Lint<br/>actionlint, ShellCheck, hadolint,<br/>kubeconform (no network, read-only);<br/>go.sum against the checksum database"]
+    title["Conventional Commits<br/>(PR title)"]
+    codeql["CodeQL<br/>blocks new alerts,<br/>High or higher"]
   end
   pr -->|squash and merge| main["main"]
   main --> publish["CI on main: Tests, Image,<br/>then Publish: push by digest,<br/>sign provenance and SBOM"]
   publish --> ghcr[("ghcr.io<br/>image and attestations")]
+  main --> cq["CodeQL on main<br/>and every Monday 04:17 UTC"]
   cron["Every day 07:41 UTC"] --> scan["Scheduled scan<br/>main and the latest release:<br/>verify attestations,<br/>VEX check, Trivy, Grype"]
   ghcr --> scan
   scan -->|fails| issue["Issue opened or commented"]
@@ -311,6 +314,10 @@ Docker pulls by digest and ignores the tag, so without this check a pull request
 harmless tag with the digest of another image, and every other check would still pass. Only the
 `linux/amd64` binary is compared: it is the one the runners execute.
 
+The Python image of `tools/python/Dockerfile` is not verified by Tool images: it only runs the CRD
+converter of `update-k8s-schemas.sh`, by hand and never in the CI, and like the base image of
+the app it is a Docker Official Image, pinned by tag and digest.
+
 **Python libraries** (`app/requirements*.in`)
 
 A version says which release to install, not which file: without hashes, pip installs whatever
@@ -539,7 +546,10 @@ A release is a version tag `vX.Y.Z` on a commit of `main`, and a GitHub release 
    release (`X.Y+1.0`) at the end of each stage of the project; `1.0.0` when the project is
    declared stable (until then, `0.y.z` is initial development).
 
-Verify a release, and an asset downloaded from it, with the GitHub CLI:
+Verify a release, and an asset downloaded from it, with the GitHub CLI. gh needs a token even for
+a public repository: a fine-grained token with read-only access to public repositories and no
+other permission is enough, kept only in the shell (`read -rs GH_TOKEN && export GH_TOKEN`) and
+deleted afterwards:
 
 ```bash
 gh release verify vX.Y.Z --repo ian-k-rebelo/devops-pipeline-e2e
@@ -636,6 +646,11 @@ closed the issue before the scan; it was reopened, and the manual scan closed it
   the build time). The attestations of `0.1.0` were verified with the identity of the tag, and
   refused with the identity of `main`. `gh release verify` and `verify-asset` passed, and a
   changed copy of the SBOM was refused. Deleting and moving the tag were refused by the ruleset.
+- **Scan of the latest release** (November 2026, #64): the scheduled scan checks the image of
+  `main` and the image of the latest release, each with the identity that signed it. The three
+  paths of Notify were run: a passing scan with no open issue does nothing; a scan that failed on
+  purpose opened #65, naming `Scan (main)` and `Scan (v0.1.0)` and the digests of both images;
+  the next passing scan closed it.
 - **Run logs and summaries** are kept for 90 days (the GitHub default). Each version keeps the
   SBOM of its image as an asset of its GitHub release, which cannot change (section 5). Scan
   reports are not kept: the scheduled scan checks the images again every day.

@@ -16,8 +16,8 @@ documented with the reason for each decision.
 - **Every dependency is pinned:** GitHub Actions by commit, images by digest, Python libraries by
   version and hash (pip-compile), Go modules by `go.sum`, checked against the Go checksum
   database. Dependabot proposes the updates after a cooldown of 7 days.
-- **The tools are verified before they are trusted:** each tool image is compared with the
-  official release of the tool.
+- **The tools are verified before they are trusted:** each tool image of the CI and the Lint is
+  compared with the official release of the tool.
 - **Two scanners, Trivy and Grype,** check the image on every pull request, and every day the
   images of `main` and of the latest release, with a written policy for exceptions (OpenVEX, at
   most 30 days). Trivy also looks for secrets, and a failed daily scan opens an issue.
