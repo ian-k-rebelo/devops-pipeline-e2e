@@ -33,6 +33,21 @@ RUN installed="$(dpkg-query --show --showformat="\${Version}" libzstd1)" \
  && apt-get install -y --no-install-recommends libzstd1=1.5.7+dfsg-1+deb13u1 \
  && rm -rf /var/lib/apt/lists/*
 
+# Temporary security fix (issue #68): OpenSSL from trixie-security (DSA-6682-1, CVE-2026-107494,
+# CVE-2026-124709 and others), until the base image has it. The step fails the build when the
+# base image already has this version or a newer one: then remove it, in the pull request that
+# updates the base image
+RUN installed="$(dpkg-query --show --showformat="\${Version}" libssl3t64)" \
+ && if dpkg --compare-versions "${installed}" ge 3.5.10-1~deb13u1; then \
+      echo "libssl3t64 ${installed} is already in the base image: remove this step" >&2; exit 1; \
+    fi \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends \
+      libssl3t64=3.5.10-1~deb13u1 \
+      openssl=3.5.10-1~deb13u1 \
+      openssl-provider-legacy=3.5.10-1~deb13u1 \
+ && rm -rf /var/lib/apt/lists/*
+
 # pip is only needed to install packages, in the build stage: it is removed from the final image,
 # so it is not scanned, not updated, and cannot install anything while the app runs
 RUN python -m pip uninstall --yes --no-input pip
