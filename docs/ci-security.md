@@ -658,7 +658,7 @@ closed the issue before the scan; it was reopened, and the manual scan closed it
 
 **Running the checks locally**
 
-Requirements: Docker, [cosign](https://github.com/sigstore/cosign) 3.1.4 (the version the workflows
+Requirements: Docker, [cosign](https://github.com/sigstore/cosign) 3.1.5 (the version the workflows
 install, the default of the pinned `sigstore/cosign-installer`), git, curl, jq. No `sudo`.
 
 ```bash
