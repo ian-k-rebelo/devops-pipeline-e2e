@@ -2,7 +2,7 @@
 # pinned by digest, so it only changes through a reviewed pull request (Dependabot,
 # or a manual security update when a critical fix cannot wait for the cooldown)
 # Declared once: the build stage and the final image both start from it
-FROM python:3.12.16-slim-trixie@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b AS base
+FROM python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS base
 
 # Build stage: installs the libraries into a virtual environment, /opt/venv. This stage is not
 # published: the final image gets only /opt/venv from it
