@@ -68,7 +68,7 @@ jobs:
           .github/scripts/install-jq.sh "${RUNNER_TEMP}/bin"
           echo "${RUNNER_TEMP}/bin" >> "${GITHUB_PATH}"
 
-      # cosign 3.1.4, the default of this version of the action, the same as the scheduled scan and
+      # cosign 3.1.5, the default of this version of the action, the same as the scheduled scan and
       # the local setup. The action checks its bootstrap cosign against a checksum written in the
       # action, and uses it to verify the signatures of the cosign it installs
       - if: steps.tools.outputs.tools != ''
