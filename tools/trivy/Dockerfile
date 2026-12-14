@@ -3,4 +3,4 @@
 # It exists so that Dependabot can propose new Trivy versions (tag and digest), with the cooldown.
 # Every pull request that changes it is checked by .github/workflows/verify-tools.yml:
 # the image must be signed by the Trivy release workflow of the version in the tag.
-FROM aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+FROM aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
