@@ -4,4 +4,4 @@
 # Every pull request that changes it is checked by .github/workflows/verify-tools.yml: the release
 # binary must be attested by the hadolint release workflow, and the binary in the image must be
 # the release binary.
-FROM ghcr.io/hadolint/hadolint:v2.15.1@sha256:32dac94127fd60b7b7e3fbfc65e1383b9b5e25c9bfd7b8536de7a539fe68a12d
+FROM ghcr.io/hadolint/hadolint:v2.17.0@sha256:fcfb13bca1f605f3eb57d6afe57feb3451d1d4cbdfee1d3bdeeb3e7275b0f569
