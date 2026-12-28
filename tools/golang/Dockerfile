@@ -6,4 +6,4 @@
 # toolchain checks every module against the go.sum files and the public Go checksum database.
 # Every pull request that changes it is checked by .github/workflows/verify-tools.yml: the Go in
 # the image must be the Go release recorded in the public Go checksum database.
-FROM golang:1.27.3-trixie@sha256:af1bfc2614ebb1dbd31af514b78740fd678850e76498762b425ecee4c5c6ea80
+FROM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50
